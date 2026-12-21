@@ -7,6 +7,8 @@ DEVICE_FILE="$HOME/.airplay_devices"
 bonjour_tmp=$(mktemp)
 uuid_tmp=$(mktemp)
 DISCOVERY_MAX_SECONDS=30
+NAMES_FILE="$HOME/.airplay_names"  # remembered "name|mac": Bonjour may be blocked by Local Network privacy
+LOG_FILE="$HOME/Library/Logs/airplay-picker.log"
 DNS_SD_SECONDS=4
 
 cleanup() {
@@ -24,7 +26,7 @@ run_discovery_scan() {
     : > "$bonjour_tmp"
     : > "$uuid_tmp"
 
-    dns-sd -Z _airplay._tcp local. > "$bonjour_tmp" 2>/dev/null &
+    dns-sd -Z _airplay._tcp local. > "$bonjour_tmp" 2>&1 &
     local dns_pid=$!
     (sleep "$DNS_SD_SECONDS"; kill "$dns_pid" 2>/dev/null) &
     local sleep_pid=$!
@@ -123,6 +125,69 @@ parse_bonjour_file() {
     done < "$bonjour_tmp"
 }
 
+# On failure, record the real error and the Control Center UI tree: Apple moves it between macOS versions.
+log_failure() {
+    {
+        echo "=== $(date) macOS $(sw_vers -productVersion)"
+        echo "--- scan output"
+        cat "$uuid_tmp"
+        echo "--- Control Center UI"
+        osascript <<'APPLESCRIPT' 2>&1
+on info(e)
+    tell application "System Events"
+        set r to "?"
+        set d to ""
+        set i to ""
+        try
+            set r to role of e as text
+        end try
+        try
+            set d to description of e as text
+        end try
+        try
+            set i to value of attribute "AXIdentifier" of e as text
+        end try
+    end tell
+    return r & " | " & d & " | " & i & linefeed
+end info
+with timeout of 20 seconds
+    tell application "System Events" to tell process "Control Center"
+        set out to ""
+        set target to missing value
+        repeat with m in every menu bar item of menu bar 1
+            set out to out & my info(m)
+            try
+                if (description of m as text) contains "Screen Mirroring" then set target to contents of m
+            end try
+        end repeat
+        if target is missing value then return out & "NO SCREEN MIRRORING ICON"
+        if (count of windows) is 0 then
+            click target
+            delay 2
+        end if
+        repeat with w in every window
+            set out to out & "WINDOW " & my info(w)
+            repeat with e in (entire contents of w)
+                set out to out & my info(e)
+            end repeat
+        end repeat
+        if (count of windows) > 0 then click target
+        return out
+    end tell
+end timeout
+APPLESCRIPT
+    } > "$LOG_FILE"
+}
+
+remember_names() {
+    touch "$NAMES_FILE"
+    if [[ ${#bonjour_psis[@]} -gt 0 ]]; then
+        local merged
+        merged=$(printf '%s\n' "${bonjour_psis[@]}" | cat - "$NAMES_FILE" | awk -F'|' '!seen[$NF]++')
+        printf '%s\n' "$merged" > "$NAMES_FILE"
+    fi
+}
+
 nudge_bonjour() {
     # Refreshes multicast DNS cache when permitted (often needs admin once in Privacy settings).
     killall -HUP mDNSResponder 2>/dev/null || true
@@ -150,29 +215,34 @@ while (( SECONDS - start < DISCOVERY_MAX_SECONDS )); do
     if grep -qE 'screen-mirroring-device-' <<< "$device_uuids"; then
         break
     fi
+    (( attempt == 1 )) && log_failure
 done
 
 if ! grep -qE 'screen-mirroring-device-' <<< "$device_uuids"; then
-    echo "No screen mirroring devices available (after ${DISCOVERY_MAX_SECONDS}s)." >&2
+    echo "No screen mirroring devices available (after ${DISCOVERY_MAX_SECONDS}s). See $LOG_FILE" >&2
+    say "AirPlay search failed"
     exit 1
 fi
 
 if [[ ${#bonjour_psis[@]} -eq 0 ]]; then
     echo "Note: Bonjour did not list devices yet; names may show as Unknown." >&2
+    { echo "=== $(date) Bonjour returned no devices:"; cat "$bonjour_tmp"; } > "$LOG_FILE"
 fi
+remember_names
 
 lookup_name() {
     local ax_norm
     ax_norm=$(printf '%s' "$1" | tr -d ':' | tr -d '-' | tr '[:upper:]' '[:lower:]')
     [[ ${#ax_norm} -gt 12 ]] && ax_norm="${ax_norm: -12}"
-    for entry in "${bonjour_psis[@]}"; do
+    local entry
+    while IFS= read -r entry; do
         local name="${entry%%|*}"
         local key="${entry##*|}"
         if [[ "$ax_norm" == "$key" ]]; then
             echo "$name"
             return
         fi
-    done
+    done < "$NAMES_FILE"
     echo "Unknown ($1)"
 }
 

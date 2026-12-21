@@ -1,3 +1,5 @@
+config-version = 2
+
 # Minimal AeroSpace config for this repo.
 # Keeps only the startup chime and the AirPlay launcher script.
 
@@ -8,4 +10,4 @@ after-startup-command = [
 start-at-login = true
 
 [mode.main.binding]
-    alt-f1 = '''exec-and-forget /bin/bash -lc "$HOME/source/repos/airplay/Airplay.sh"'''
+    ctrl-alt-a = '''exec-and-forget /bin/bash -lc "$HOME/headless-airplay-screen-mirror/Airplay.sh"'''
