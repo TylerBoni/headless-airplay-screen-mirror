@@ -13,7 +13,7 @@ The workflow is:
 
 1. AeroSpace starts at login.
 2. AeroSpace plays a startup chime so you know the session is up.
-3. Press `opt-f1` to run the AirPlay picker script.
+3. Press `ctrl-opt-a` to run the AirPlay picker script.
 4. Use the script flow to discover and connect to an AirPlay display.
 
 ## Files
@@ -21,7 +21,7 @@ The workflow is:
 - `Airplay.sh`: main launcher for the AirPlay flow
 - `ListAirplayDevices.sh`: discovers available AirPlay targets and stores a device map
 - `ConnectAirplay.sh`: connects to the selected AirPlay target
-- `.aerospace.toml`: minimal AeroSpace config that starts at login, plays the chime, and binds `opt-f1`
+- `.aerospace.toml`: minimal AeroSpace config that starts at login, plays the chime, and binds `ctrl-opt-a`
 
 ## AeroSpace config
 
@@ -35,7 +35,7 @@ The config intentionally keeps only:
 
 - `start-at-login = true`
 - a startup chime using `afplay`
-- `option-f1` bound to `Airplay.sh`
+- `ctrl-option-a` bound to `Airplay.sh`
 
 ## Intended use
 
